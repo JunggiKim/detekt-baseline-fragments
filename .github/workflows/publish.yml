@@ -6,19 +6,64 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: maven-central
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+      - id: source
+        name: Verify release tag is the current main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.release.tag_name }}"
+          TAG_SHA="$(git rev-parse "${TAG}^{commit}")"
+          git fetch --no-tags origin main
+          MAIN_SHA="$(git rev-parse origin/main)"
+          test "$TAG_SHA" = "$MAIN_SHA"
+          git checkout --detach "$TAG_SHA"
+          echo "commit=$TAG_SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d
+      - uses: aws-actions/configure-aws-credentials@00943011d9042930efac3dcd3a170e4273319bc8
+        with:
+          role-to-assume: arn:aws:iam::443370700961:role/github-actions-detekt-baseline-fragments-maven-central
+          aws-region: ap-northeast-2
+      - name: Load Maven Central credentials from AWS SSM
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AWS_PAGER=""
+          load_parameter() {
+            local parameter_name="$1"
+            local environment_name="$2"
+            local value delimiter mask_value
+            value="$(aws ssm get-parameter --name "$parameter_name" --with-decryption --query 'Parameter.Value' --output text)"
+            delimiter="$(uuidgen)"
+            mask_value="${value//'%'/'%25'}"
+            mask_value="${mask_value//$'\r'/'%0D'}"
+            mask_value="${mask_value//$'\n'/'%0A'}"
+            echo "::add-mask::$mask_value"
+            {
+              echo "$environment_name<<$delimiter"
+              printf '%s\n' "$value"
+              echo "$delimiter"
+            } >> "$GITHUB_ENV"
+          }
+          load_parameter /solodev/shared/maven-central/credentials/username ORG_GRADLE_PROJECT_mavenCentralUsername
+          load_parameter /solodev/shared/maven-central/credentials/password ORG_GRADLE_PROJECT_mavenCentralPassword
+          load_parameter /solodev/shared/maven-central/signing/key-id ORG_GRADLE_PROJECT_signingInMemoryKeyId
+          load_parameter /solodev/shared/maven-central/signing/key ORG_GRADLE_PROJECT_signingInMemoryKey
+          load_parameter /solodev/shared/maven-central/signing/password ORG_GRADLE_PROJECT_signingInMemoryKeyPassword
       - id: version
         name: Validate release version
         shell: bash
@@ -28,8 +73,3 @@ jobs:
           [[ "$VERSION" != *-SNAPSHOT ]]
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
       - run: ./gradlew check checkSigningConfiguration publishAndReleaseToMavenCentral --no-configuration-cache -Pversion=${{ steps.version.outputs.value }}
-        env:
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
-          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}

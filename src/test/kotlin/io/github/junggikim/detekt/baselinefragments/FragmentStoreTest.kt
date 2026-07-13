@@ -99,4 +99,35 @@ class FragmentStoreTest {
             FragmentStore().write(directory, setOf(id))
         }
     }
+
+    @Test
+    fun `rejects a symbolic link shard while reading`() {
+        val id = "LongMethod:Example.kt${'$'}Example${'$'}execute()"
+        val shard = FragmentPath.forId(id).resolveUnder(directory).parent
+        val outside = directory.resolve("outside")
+        Files.createDirectories(outside)
+        Files.createSymbolicLink(shard, outside)
+
+        assertFailsWith<IllegalArgumentException> {
+            FragmentStore().read(directory)
+        }
+    }
+
+    @Test
+    fun `uses the configured lock directory`() {
+        val lockDirectory = directory.resolve("locks")
+        val previous = System.getProperty("dev.detekt.baseline.lock.directory")
+        System.setProperty("dev.detekt.baseline.lock.directory", lockDirectory.toString())
+        try {
+            FragmentStore().write(directory.resolve("fragments"), setOf("LongMethod:Example.kt${'$'}Example"))
+        } finally {
+            if (previous == null) {
+                System.clearProperty("dev.detekt.baseline.lock.directory")
+            } else {
+                System.setProperty("dev.detekt.baseline.lock.directory", previous)
+            }
+        }
+
+        assertTrue(Files.list(lockDirectory).use { it.findAny().isPresent })
+    }
 }

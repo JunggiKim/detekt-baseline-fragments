@@ -28,6 +28,7 @@ class FragmentStore {
         require(directory.isDirectory()) { "Fragment path must be a directory: $directory" }
         require(!Files.isSymbolicLink(directory)) { "Fragment directory must not be a symbolic link: $directory" }
         return withDirectoryLock(directory) {
+            requireNoSymbolicLinks(directory)
             val ids = verifiedFragments(directory).map { it.id }
             require(ids.size == ids.toSet().size) { "Fragment directory contains duplicate IDs: $directory" }
             ids.toSet()
@@ -114,7 +115,9 @@ class FragmentStore {
     }
 
     private fun lockFile(identity: Path): Path {
-        val lockDirectory = Path.of(System.getProperty("user.home"), ".detekt", "baseline-fragment-locks")
+        val lockDirectory = System.getProperty(LOCK_DIRECTORY_PROPERTY)
+            ?.let(Path::of)
+            ?: Path.of(System.getProperty("user.home"), ".detekt", "baseline-fragment-locks")
         lockDirectory.createDirectories()
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(identity.toString().toByteArray(UTF_8))
@@ -125,6 +128,8 @@ class FragmentStore {
     private data class VerifiedFragment(val path: Path, val id: String)
 
     private companion object {
+        const val LOCK_DIRECTORY_PROPERTY = "dev.detekt.baseline.lock.directory"
+
         val processLocks = ConcurrentHashMap<Path, ReentrantLock>()
     }
 }
