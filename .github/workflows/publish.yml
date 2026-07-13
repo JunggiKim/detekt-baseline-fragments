@@ -46,12 +46,13 @@ jobs:
           load_parameter() {
             local parameter_name="$1"
             local environment_name="$2"
-            local value delimiter
+            local value delimiter mask_value
             value="$(aws ssm get-parameter --name "$parameter_name" --with-decryption --query 'Parameter.Value' --output text)"
             delimiter="$(uuidgen)"
-            while IFS= read -r line || [[ -n "$line" ]]; do
-              [[ -n "$line" ]] && echo "::add-mask::$line"
-            done <<< "$value"
+            mask_value="${value//'%'/'%25'}"
+            mask_value="${mask_value//$'\r'/'%0D'}"
+            mask_value="${mask_value//$'\n'/'%0A'}"
+            echo "::add-mask::$mask_value"
             {
               echo "$environment_name<<$delimiter"
               printf '%s\n' "$value"
