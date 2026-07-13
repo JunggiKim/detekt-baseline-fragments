@@ -14,6 +14,7 @@ dependencies {
     compileOnly("dev.detekt:detekt-api:2.0.0-alpha.5")
     testImplementation(kotlin("test"))
     testImplementation("dev.detekt:detekt-api:2.0.0-alpha.5")
+    testImplementation("dev.detekt:detekt-cli:2.0.0-alpha.5")
     testImplementation(gradleTestKit())
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

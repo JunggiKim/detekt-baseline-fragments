@@ -55,10 +55,16 @@ Commit the directory, then change `mode` back to `read` for normal analysis.
 Each fragment contains exactly one ID.
 
 ```xml
-<ID>LongMethod:Example.kt$Example$execute()</ID>
+<ID>complexity:LongMethod:Example.kt:Example$execute()</ID>
 ```
 
-Its relative path is `<first two SHA-256 characters>/<full SHA-256 hash>.xml`, where the hash input is the canonical XML element. XML is parsed with external entities and DTDs disabled. Reads reject malformed documents, duplicate IDs, and fragments whose contents do not match their hash path.
+Its relative path is `<first two SHA-256 characters>/<full SHA-256 hash>.xml`, where the hash input is the canonical XML element. XML is parsed with external entities and DTDs disabled. Reads reject malformed documents, duplicate IDs, symbolic links, and fragments whose contents do not match their hash path.
+
+Fragment reads and writes use a process-safe lock outside the managed fragment directory. The default location is `~/.detekt/baseline-fragment-locks`. In a read-only home environment, set `dev.detekt.baseline.lock.directory` to a writable directory:
+
+```bash
+detekt -Ddev.detekt.baseline.lock.directory=/work/detekt-locks ...
+```
 
 ## Compatibility
 
@@ -66,12 +72,7 @@ The extension reproduces detekt's current baseline ID convention from the public
 
 ## Publish prerequisites
 
-The release workflow publishes a GitHub Release tag to Maven Central. Configure these repository secrets first:
-
-- `MAVEN_CENTRAL_USERNAME`
-- `MAVEN_CENTRAL_PASSWORD`
-- `SIGNING_KEY`
-- `SIGNING_PASSWORD`
+The release workflow retrieves Maven Central and signing credentials from AWS SSM through GitHub Actions OIDC. It does not use GitHub repository secrets. The GitHub `maven-central` Environment protects publication approval, and the release tag must identify the current `main` commit.
 
 The `io.github.junggikim` namespace must also be verified in Maven Central Portal.
 
