@@ -1,26 +1,51 @@
 # detekt baseline fragments
 
-`detekt-baseline-fragments` is a third-party detekt `ReportingExtension` that stores each baseline ID in a deterministic XML fragment. It is intended for repositories where independent refactoring pull requests frequently conflict in one shared `baseline.xml` file.
+A detekt plugin that replaces one conflict-prone `baseline.xml` file with
+deterministic, one-finding-per-file baseline fragments.
 
-The project is not part of the detekt distribution. It uses detekt's public plugin loading mechanism and is designed for detekt `2.0.0-alpha.5`.
+## Why this exists
+
+detekt's standard baseline stores all known findings in one XML file. When two
+independent refactoring pull requests remove unrelated findings, they still
+edit that same file and can conflict during merge.
+
+This plugin stores each baseline ID in its own SHA-256-addressed XML fragment.
+Removing unrelated findings therefore usually changes different files instead
+of different lines in one shared document.
+
+```text
+config/detekt/baseline.d/
+  f6/
+    f6f64310ee1820784e256d1b39fceb0d2db7d5e0ef423361c820c03fe713374c.xml
+```
 
 ## Install
 
+The plugin is published on Maven Central.
+
 ```kotlin
+repositories {
+    mavenCentral()
+}
+
 dependencies {
-    detektPlugins("io.github.junggikim:detekt-baseline-fragments:VERSION")
+    detektPlugins("io.github.junggikim:detekt-baseline-fragments:0.1.0")
 }
 ```
 
-For the detekt CLI, pass the built or published JAR with `--plugins`.
+For the detekt CLI, download the same JAR from Maven Central and pass it with
+`--plugins`.
 
 ```bash
-detekt --plugins detekt-baseline-fragments-VERSION.jar --config config/detekt/detekt.yml --input src
+detekt \
+  --plugins detekt-baseline-fragments-0.1.0.jar \
+  --config config/detekt/detekt.yml \
+  --input src
 ```
 
-## Configure
+## Use it
 
-Add this to the detekt configuration file.
+Add the plugin configuration to your detekt YAML file.
 
 ```yaml
 BaselineFragments:
@@ -35,48 +60,60 @@ config:
 
 `directory` is resolved relative to detekt's base path.
 
-### Generate fragments
+### 1. Generate fragments
 
-Run detekt once with `mode: write`. The extension writes every raw finding to a canonical, hash-addressed fragment and removes obsolete fragments. The same run then filters those baseline findings from the result.
+Temporarily change `mode` to `write` and run detekt once.
 
 ```yaml
 BaselineFragments:
   active: true
   directory: config/detekt/baseline.d
   mode: write
-
-config:
-  excludes:
-    - 'BaselineFragments.*'
 ```
 
-Commit the directory, then change `mode` back to `read` for normal analysis.
+The plugin creates or updates one fragment for every current finding and
+removes fragments for findings that no longer exist. The same run suppresses
+those findings from its result.
 
-Each fragment contains exactly one ID.
+### 2. Commit the fragments
+
+```bash
+git add config/detekt/baseline.d
+git commit -m "chore: add detekt baseline fragments"
+```
+
+### 3. Return to read mode
+
+Set `mode` back to `read` for normal analysis. detekt then suppresses only
+findings whose IDs exist in the committed fragment directory.
+
+## Fragment format and safety
+
+Each fragment contains one detekt baseline ID.
 
 ```xml
 <ID>complexity:LongMethod:Example.kt:Example$execute()</ID>
 ```
 
-Its relative path is `<first two SHA-256 characters>/<full SHA-256 hash>.xml`, where the hash input is the canonical XML element. XML is parsed with external entities and DTDs disabled. Reads reject malformed documents, duplicate IDs, symbolic links, and fragments whose contents do not match their hash path.
+The path is derived from the SHA-256 hash of that canonical XML element. The
+plugin rejects malformed XML, duplicate IDs, mismatched hash paths, and
+symbolic links.
 
-Fragment reads and writes use a process-safe lock outside the managed fragment directory. The default location is `~/.detekt/baseline-fragment-locks`. In a read-only home environment, set `dev.detekt.baseline.lock.directory` to a writable directory:
+Reads and writes use a process-safe lock outside the managed fragment
+directory. The default location is `~/.detekt/baseline-fragment-locks`. When a
+Gradle build runs with a read-only user home, provide a writable location:
 
 ```bash
-detekt -Ddev.detekt.baseline.lock.directory=/work/detekt-locks ...
+./gradlew -Ddev.detekt.baseline.lock.directory=/writable/detekt-locks detekt
 ```
 
-## Compatibility
+## Compatibility and limitations
 
-The extension reproduces detekt's current baseline ID convention from the public finding fields: `rule ID:file name:entity signature`. This convention is implemented internally by detekt rather than as a separately versioned public contract. The extension therefore declares support for detekt `2.0.0-alpha.5` and tests the convention as part of its compatibility suite.
-
-## Publish prerequisites
-
-The release workflow retrieves Maven Central and signing credentials from AWS SSM through GitHub Actions OIDC. It does not use GitHub repository secrets. The GitHub `maven-central` Environment protects publication approval, and the release tag must identify the current `main` commit.
-
-The `io.github.junggikim` namespace must also be verified in Maven Central Portal.
-
-Create a GitHub Release from a verified main commit using a non-snapshot tag such as `v0.1.0`. The workflow checks out that exact tag and publishes Maven version `0.1.0`. Maven Central releases are immutable, so correct a failed release with a new version rather than reusing the tag.
+- Supports detekt `2.0.0-alpha.5`.
+- The baseline ID format is derived from detekt's current finding fields. It is
+  not a separately versioned public detekt contract.
+- The plugin represents current findings only. It does not import, migrate, or
+  round-trip the standard single-file baseline format.
 
 ## License
 
